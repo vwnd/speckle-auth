@@ -1,9 +1,14 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { SpeckleAuthClient } from '../lib';
 
 describe('SpeckleAuthClient', () => {
   beforeEach(() => {
     localStorage.clear();
+    window.history.replaceState(null, '', '/');
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   test('should initialize with personal access token', () => {
@@ -37,23 +42,33 @@ describe('SpeckleAuthClient', () => {
       clientSecret: 'test-secret',
     });
 
-    vi.spyOn(client, 'user').mockResolvedValue({
+    const expectedUser = {
       id: 'test-id',
       email: 'john@google.com',
       name: 'John Doe',
       avatar: 'https://avatar.com',
       bio: 'Some bio',
       company: 'Some company',
-    });
+    };
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ token: 'test-token', refreshToken: 'test-refresh' }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: { activeUser: expectedUser } })),
+      );
 
-    Object.defineProperty(window, 'location', {
-      writable: true,
-      value: { search: '?access_code=test-code' },
-    });
+    window.history.replaceState(null, '', '/?access_code=test-code');
 
     localStorage.setItem('speckle:auth:challenge', 'some challenge');
     const user = await client.login();
 
-    expect(user).toBeDefined();
+    expect(user).toEqual(expectedUser);
+    expect(client.token).toBe('test-token');
+    expect(localStorage.getItem('speckle:auth:challenge')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
